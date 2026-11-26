@@ -15,53 +15,115 @@ entities:
             value: "off"
           - dps_val: true
             value: electric
+            # When switching on, also send the Coffee program (DP 16 = "3").
+            # Without a program the kettle does not heat after a power loss.
+            constraint: program
+            conditions:
+              - dps_val: "3"
+                value: electric
+          # After a power loss the kettle does not report DP 1 -> show "off"
+          # (the upstream config showed "electric").
           - dps_val: null
-            value: electric
+            value: "off"
             hidden: true
+      # DP 2 is the only value the kettle reports right after a power loss.
+      # Keeping it required stops this config from matching plain switches
+      # that only report DP 1.
       - id: 2
         type: integer
         name: current_temperature
       - id: 8
         type: integer
         name: temperature
+        optional: true
         unit: C
         range:
           min: 40
           max: 100
         mapping:
-          - step: 5
-      # One of these unknowns should be the "16 preset programs".
-      # Both are numeric strings (so probably enums)
+          - step: 1
+            # When the temperature is sent together with the program, also
+            # send the current warm time (DP 14). A constraint is only
+            # followed for an exact value match, so every possible
+            # temperature (40-100) has to be listed.
+            constraint: warm_time
+            conditions: [
+              {value: 40}, {value: 41}, {value: 42}, {value: 43}, {value: 44},
+              {value: 45}, {value: 46}, {value: 47}, {value: 48}, {value: 49},
+              {value: 50}, {value: 51}, {value: 52}, {value: 53}, {value: 54},
+              {value: 55}, {value: 56}, {value: 57}, {value: 58}, {value: 59},
+              {value: 60}, {value: 61}, {value: 62}, {value: 63}, {value: 64},
+              {value: 65}, {value: 66}, {value: 67}, {value: 68}, {value: 69},
+              {value: 70}, {value: 71}, {value: 72}, {value: 73}, {value: 74},
+              {value: 75}, {value: 76}, {value: 77}, {value: 78}, {value: 79},
+              {value: 80}, {value: 81}, {value: 82}, {value: 83}, {value: 84},
+              {value: 85}, {value: 86}, {value: 87}, {value: 88}, {value: 89},
+              {value: 90}, {value: 91}, {value: 92}, {value: 93}, {value: 94},
+              {value: 95}, {value: 96}, {value: 97}, {value: 98}, {value: 99},
+              {value: 100}
+            ]
+          # After a power loss the kettle does not report the target
+          # temperature. Fall back to 100 °C so a temperature can always
+          # be sent with the program.
+          - dps_val: null
+            value: 100
+            hidden: true
+      # DP 14: keep-warm time in minutes, sent together with the program.
+      # Keep warm only starts as part of a program. DP 13 shows whether
+      # keep warm is running.
+      - id: 14
+        type: integer
+        name: warm_time
+        optional: true
+        mapping:
+          # Unknown after a power loss -> no keep warm.
+          - dps_val: null
+            value: 0
+            hidden: true
+      # DP 15: heating state ("3" heating, "0" idle)
       - id: 15
         type: string
-        name: unknown_15
+        name: heating_state
+        optional: true
+      # DP 16: program ID (Coffee "3", custom programs "101"...)
       - id: 16
         type: string
-        name: unknown_16
+        name: program
+        optional: true
+        mapping:
+          # When setting the Coffee program, also send the current target
+          # temperature (DP 8), otherwise the kettle uses the program
+          # default (90 °C).
+          - dps_val: "3"
+            constraint: temperature
+            conditions:
+              - value: "3"
       - id: 103
         type: boolean
-        name: unknown_103
+        name: program_running
+        optional: true
+      # DP 104: heating phase (5 -> 3 -> 2)
       - id: 104
         type: integer
-        name: unknown_104
-  - entity: switch
+        name: heating_phase
+        optional: true
+  # Keep warm can only be started as part of a program (warm time +
+  # Electric), so DP 13 is shown as a read-only status. Switching the
+  # water heater off stops keep warm.
+  - entity: binary_sensor
     name: Keep warm
     icon: "mdi:kettle-steam"
     dps:
       - id: 13
         type: boolean
         optional: true
-        name: switch
+        name: sensor
         mapping:
           - dps_val: null
             value: false
             hidden: true
-  # Portal docs say there is a number to set, and also a countdown remaining.
-  # This might be the remaining (log was 5, which is not a 30 minute step)
-  # with the other unknown string above a 0/30/60/90/120 selection
   - entity: number
     name: Warm time
-    category: config
     class: duration
     translation_key: timer
     dps:
@@ -74,11 +136,14 @@ entities:
           min: 0
           max: 120
         mapping:
-          - step: 30
+          - step: 1
+          # Not reported after a power loss -> show 0 instead of unknown.
+          - dps_val: null
+            value: 0
+            hidden: true
   - entity: sensor
     translation_key: time_remaining
     class: duration
-    category: diagnostic
     dps:
       - id: 18
         type: integer
